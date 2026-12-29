@@ -1,0 +1,524 @@
+# yamllint disable rule:line-length
+---
+type: collection.insomnia.rest/5.0
+schema_version: '5.1'
+name: Sprints API v1 tests
+meta:
+  id: __WORKSPACE_ID__
+  description: Local development only. Configure private Keycloak realm user credentials and run all requests in numbered
+    order. Creates its own project and resources; run cleanup requests if interrupted.
+collection:
+  - name: 00 - Obtain access token
+    url: '{{ _.keycloak_url }}/realms/{{ _.realm }}/protocol/openid-connect/token'
+    meta:
+      id: req_env_sprints_v1_0
+      sortKey: 0
+    method: POST
+    headers:
+      - name: Content-Type
+        value: application/x-www-form-urlencoded
+    body:
+      mimeType: application/x-www-form-urlencoded
+      params:
+        - name: client_id
+          value: '{{ _.client_id }}'
+        - name: grant_type
+          value: password
+        - name: username
+          value: '{{ _.username }}'
+        - name: password
+          value: '{{ _.password }}'
+    scripts:
+      preRequest: |-
+        const assert = require('assert');
+        insomnia.environment.unset('access_token');
+        assert.ok(insomnia.environment.get('username'), 'Set username in a private environment');
+        assert.ok(insomnia.environment.get('password'), 'Set password in a private environment');
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('Authentication returns an access token', () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const body = insomnia.response.json();
+          assert.strictEqual(typeof body.access_token, 'string');
+          assert.ok(body.access_token.length > 0);
+          insomnia.environment.set('access_token', body.access_token);
+        });
+  - name: 01 - Reject anonymous access
+    url: '{{ _.base_url }}/api/v1/projects/ABCDE/sprints'
+    meta:
+      id: req_env_sprints_v1_1
+      sortKey: 1
+    method: GET
+    headers: []
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Reject anonymous access", () => {
+          assert.strictEqual(insomnia.response.code, 401);
+        });
+    authentication:
+      type: none
+  - name: 02 - Create isolated test project
+    url: '{{ _.base_url }}/api/v1/projects/'
+    meta:
+      id: req_env_sprints_v1_2
+      sortKey: 2
+    method: POST
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: '{"key":"{{ _.project_key }}","displayName":"{{ _.project_name }}","description":"Created by Insomnia API tests"}'
+    scripts:
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('access_token'), 'Run request 00 first');
+        assert.ok(!insomnia.environment.get('project_id'), 'Clean up the previous test project before rerunning');
+        const key = Array.from({ length: 5 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');
+        insomnia.environment.set('project_key', key);
+        insomnia.environment.set('project_name', 'Insomnia project ' + key);
+        insomnia.environment.set('updated_project_name', 'Insomnia updated project ' + key);
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('Create returns 201, a v1 model, and Location', () => {
+          assert.strictEqual(insomnia.response.code, 201);
+          const project = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(project).sort(), ['description', 'displayName', 'id', 'key']);
+          assert.ok(Number.isInteger(project.id) && project.id > 0);
+          assert.strictEqual(project.key, insomnia.environment.get('project_key'));
+          assert.strictEqual(project.displayName, insomnia.environment.get('project_name'));
+          assert.strictEqual(project.description, 'Created by Insomnia API tests');
+          const location = insomnia.response.headers.find(header => header.key.toLowerCase() === 'location');
+          assert.ok(location, 'Missing Location header');
+          assert.ok(location.value.endsWith('/api/v1/projects/' + project.key));
+          insomnia.environment.set('project_id', project.id);
+        });
+  - name: 03 - Reject reversed dates
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints'
+    meta:
+      id: req_env_sprints_v1_3
+      sortKey: 3
+    method: POST
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "name": "Invalid dates",
+          "startDate": "2027-01-14",
+          "endDate": "2027-01-01"
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Reject reversed dates", () => {
+          assert.strictEqual(insomnia.response.code, 400);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+  - name: 04 - Reject missing dates
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints'
+    meta:
+      id: req_env_sprints_v1_4
+      sortKey: 4
+    method: POST
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "name": "Missing dates"
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Reject missing dates", () => {
+          assert.strictEqual(insomnia.response.code, 400);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+  - name: 05 - Create test sprint
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints/'
+    meta:
+      id: req_env_sprints_v1_5
+      sortKey: 5
+    method: POST
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "name": "{{ _.sprint_name }}",
+          "startDate": "2027-01-01",
+          "endDate": "2027-01-14"
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Create test sprint", () => {
+          assert.strictEqual(insomnia.response.code, 201);
+          const item = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(item).sort(), ['endDate', 'id', 'name', 'projectId', 'startDate', 'state']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('sprint_name'));
+          assert.strictEqual(item.startDate, '2027-01-01');
+          assert.strictEqual(item.endDate, '2027-01-14');
+          assert.strictEqual(item.state, 'New');
+          const location = insomnia.response.headers.find(header => header.key.toLowerCase() === 'location');
+          assert.ok(location && location.value.endsWith('/api/v1/projects/' + insomnia.environment.get('project_key') + '/sprints/' + item.id));
+          insomnia.environment.set('sprint_id', item.id);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(!insomnia.environment.get('sprint_id'), 'Clean up the previous test sprint first');
+        insomnia.environment.set('sprint_deleted', false);
+  - name: 06 - Reject duplicate sprint name
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints'
+    meta:
+      id: req_env_sprints_v1_6
+      sortKey: 6
+    method: POST
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "name": "{{ _.sprint_name }}",
+          "startDate": "2027-01-01",
+          "endDate": "2027-01-14"
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Reject duplicate sprint name", () => {
+          assert.strictEqual(insomnia.response.code, 409);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('sprint_id'), 'Create the test sprint first');
+  - name: 07 - List project sprints
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints/'
+    meta:
+      id: req_env_sprints_v1_7
+      sortKey: 7
+    method: GET
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("List project sprints", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const items = insomnia.response.json();
+          assert.ok(Array.isArray(items));
+          assert.strictEqual(items.length, 1);
+          const item = items[0];
+          assert.deepStrictEqual(Object.keys(item).sort(), ['endDate', 'id', 'name', 'projectId', 'startDate', 'state']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('sprint_name'));
+          assert.strictEqual(item.startDate, '2027-01-01');
+          assert.strictEqual(item.endDate, '2027-01-14');
+          assert.strictEqual(item.id, insomnia.environment.get('sprint_id'));
+          assert.strictEqual(item.state, 'New');
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('sprint_id'), 'Create the test sprint first');
+  - name: 08 - Get test sprint
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints/{{ _.sprint_id }}'
+    meta:
+      id: req_env_sprints_v1_8
+      sortKey: 8
+    method: GET
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Get test sprint", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const item = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(item).sort(), ['endDate', 'id', 'name', 'projectId', 'startDate', 'state']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('sprint_name'));
+          assert.strictEqual(item.startDate, '2027-01-01');
+          assert.strictEqual(item.endDate, '2027-01-14');
+          assert.strictEqual(item.id, insomnia.environment.get('sprint_id'));
+          assert.strictEqual(item.state, 'New');
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('sprint_id'), 'Create the test sprint first');
+  - name: 09 - Reject invalid update
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints/{{ _.sprint_id }}'
+    meta:
+      id: req_env_sprints_v1_9
+      sortKey: 9
+    method: PUT
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "name": "Invalid update",
+          "startDate": "2027-01-14",
+          "endDate": "2027-01-01"
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Reject invalid update", () => {
+          assert.strictEqual(insomnia.response.code, 400);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('sprint_id'), 'Create the test sprint first');
+  - name: 10 - Update test sprint
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints/{{ _.sprint_id }}'
+    meta:
+      id: req_env_sprints_v1_10
+      sortKey: 10
+    method: PUT
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "name": "{{ _.sprint_name }}",
+          "startDate": "2027-01-01",
+          "endDate": "2027-01-14"
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Update test sprint", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const item = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(item).sort(), ['endDate', 'id', 'name', 'projectId', 'startDate', 'state']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('sprint_name'));
+          assert.strictEqual(item.startDate, '2027-01-01');
+          assert.strictEqual(item.endDate, '2027-01-14');
+          assert.strictEqual(item.id, insomnia.environment.get('sprint_id'));
+          assert.strictEqual(item.state, 'New');
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('sprint_id'), 'Create the test sprint first');
+        insomnia.environment.set('sprint_name', 'Insomnia renamed sprint');
+  - name: 11 - Reject closing a New sprint
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints/{{ _.sprint_id }}/close'
+    meta:
+      id: req_env_sprints_v1_11
+      sortKey: 11
+    method: PATCH
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Reject closing a New sprint", () => {
+          assert.strictEqual(insomnia.response.code, 409);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('sprint_id'), 'Create the test sprint first');
+  - name: 12 - Activate test sprint
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints/{{ _.sprint_id }}/activate'
+    meta:
+      id: req_env_sprints_v1_12
+      sortKey: 12
+    method: PATCH
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Activate test sprint", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const item = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(item).sort(), ['endDate', 'id', 'name', 'projectId', 'startDate', 'state']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('sprint_name'));
+          assert.strictEqual(item.startDate, '2027-01-01');
+          assert.strictEqual(item.endDate, '2027-01-14');
+          assert.strictEqual(item.id, insomnia.environment.get('sprint_id'));
+          assert.strictEqual(item.state, 'Active');
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('sprint_id'), 'Create the test sprint first');
+  - name: 13 - Close test sprint
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints/{{ _.sprint_id }}/close'
+    meta:
+      id: req_env_sprints_v1_13
+      sortKey: 13
+    method: PATCH
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Close test sprint", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const item = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(item).sort(), ['endDate', 'id', 'name', 'projectId', 'startDate', 'state']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('sprint_name'));
+          assert.strictEqual(item.startDate, '2027-01-01');
+          assert.strictEqual(item.endDate, '2027-01-14');
+          assert.strictEqual(item.id, insomnia.environment.get('sprint_id'));
+          assert.strictEqual(item.state, 'Closed');
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('sprint_id'), 'Create the test sprint first');
+  - name: 14 - Delete test sprint
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints/{{ _.sprint_id }}'
+    meta:
+      id: req_env_sprints_v1_14
+      sortKey: 14
+    method: DELETE
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Delete test sprint", () => {
+          assert.strictEqual(insomnia.response.code, 204);
+          assert.strictEqual(insomnia.response.text(), '');
+          insomnia.environment.set('sprint_deleted', true);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('sprint_id'), 'Create the test sprint first');
+  - name: 15 - Verify deleted sprint
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints/{{ _.sprint_id }}'
+    meta:
+      id: req_env_sprints_v1_15
+      sortKey: 15
+    method: GET
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Verify deleted sprint", () => {
+          assert.strictEqual(insomnia.response.code, 404);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('sprint_id'), 'Create the test sprint first');
+        assert.strictEqual(insomnia.environment.get('sprint_deleted'), true, 'Delete the sprint first');
+  - name: 16 - Delete test project
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}'
+    meta:
+      id: req_env_sprints_v1_16
+      sortKey: 16
+    method: DELETE
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Delete test project", () => {
+          assert.strictEqual(insomnia.response.code, 204);
+          assert.strictEqual(insomnia.response.text(), '');
+          for (const key of ['project_id', 'sprint_id', 'story_id']) insomnia.environment.unset(key);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(!insomnia.environment.get('sprint_id') || insomnia.environment.get('sprint_deleted'), 'Delete the test sprint first');
+  - name: 17 - Verify deleted project
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}'
+    meta:
+      id: req_env_sprints_v1_17
+      sortKey: 17
+    method: GET
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Verify deleted project", () => {
+          assert.strictEqual(insomnia.response.code, 404);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_key'));
+        assert.ok(!insomnia.environment.get('project_id'), 'Delete the test project first');
+environments:
+  name: Base Environment
+  meta:
+    id: env_sprints_v1
+  data:
+    base_url: http://localhost:8080
+    keycloak_url: http://localhost:8081
+    realm: projects-api
+    client_id: projects-api
+    username: ''
+    password: ''
+    access_token: ''
+    project_key: ''
+    project_id: ''
+    project_name: ''
+    updated_project_name: ''
+    sprint_id: ''
+    sprint_name: Insomnia sprint
+    sprint_deleted: false

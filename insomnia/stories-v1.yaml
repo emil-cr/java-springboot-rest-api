@@ -1,0 +1,872 @@
+# yamllint disable rule:line-length
+---
+type: collection.insomnia.rest/5.0
+schema_version: '5.1'
+name: Stories API v1 tests
+meta:
+  id: __WORKSPACE_ID__
+  description: Local development only. Configure private Keycloak realm user credentials and run all requests in numbered
+    order. Creates its own project and resources; run cleanup requests if interrupted.
+collection:
+  - name: 00 - Obtain access token
+    url: '{{ _.keycloak_url }}/realms/{{ _.realm }}/protocol/openid-connect/token'
+    meta:
+      id: req_env_stories_v1_0
+      sortKey: 0
+    method: POST
+    headers:
+      - name: Content-Type
+        value: application/x-www-form-urlencoded
+    body:
+      mimeType: application/x-www-form-urlencoded
+      params:
+        - name: client_id
+          value: '{{ _.client_id }}'
+        - name: grant_type
+          value: password
+        - name: username
+          value: '{{ _.username }}'
+        - name: password
+          value: '{{ _.password }}'
+    scripts:
+      preRequest: |-
+        const assert = require('assert');
+        insomnia.environment.unset('access_token');
+        assert.ok(insomnia.environment.get('username'), 'Set username in a private environment');
+        assert.ok(insomnia.environment.get('password'), 'Set password in a private environment');
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('Authentication returns an access token', () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const body = insomnia.response.json();
+          assert.strictEqual(typeof body.access_token, 'string');
+          assert.ok(body.access_token.length > 0);
+          insomnia.environment.set('access_token', body.access_token);
+        });
+  - name: 01 - Reject anonymous access
+    url: '{{ _.base_url }}/api/v1/projects/ABCDE/stories'
+    meta:
+      id: req_env_stories_v1_1
+      sortKey: 1
+    method: GET
+    headers: []
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Reject anonymous access", () => {
+          assert.strictEqual(insomnia.response.code, 401);
+        });
+    authentication:
+      type: none
+  - name: 02 - Create isolated test project
+    url: '{{ _.base_url }}/api/v1/projects/'
+    meta:
+      id: req_env_stories_v1_2
+      sortKey: 2
+    method: POST
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: '{"key":"{{ _.project_key }}","displayName":"{{ _.project_name }}","description":"Created by Insomnia API tests"}'
+    scripts:
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('access_token'), 'Run request 00 first');
+        assert.ok(!insomnia.environment.get('project_id'), 'Clean up the previous test project before rerunning');
+        const key = Array.from({ length: 5 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');
+        insomnia.environment.set('project_key', key);
+        insomnia.environment.set('project_name', 'Insomnia project ' + key);
+        insomnia.environment.set('updated_project_name', 'Insomnia updated project ' + key);
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('Create returns 201, a v1 model, and Location', () => {
+          assert.strictEqual(insomnia.response.code, 201);
+          const project = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(project).sort(), ['description', 'displayName', 'id', 'key']);
+          assert.ok(Number.isInteger(project.id) && project.id > 0);
+          assert.strictEqual(project.key, insomnia.environment.get('project_key'));
+          assert.strictEqual(project.displayName, insomnia.environment.get('project_name'));
+          assert.strictEqual(project.description, 'Created by Insomnia API tests');
+          const location = insomnia.response.headers.find(header => header.key.toLowerCase() === 'location');
+          assert.ok(location, 'Missing Location header');
+          assert.ok(location.value.endsWith('/api/v1/projects/' + project.key));
+          insomnia.environment.set('project_id', project.id);
+        });
+  - name: 03 - Create test sprint
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints/'
+    meta:
+      id: req_env_stories_v1_3
+      sortKey: 3
+    method: POST
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "name": "{{ _.sprint_name }}",
+          "startDate": "2027-01-01",
+          "endDate": "2027-01-14"
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Create test sprint", () => {
+          assert.strictEqual(insomnia.response.code, 201);
+          const item = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(item).sort(), ['endDate', 'id', 'name', 'projectId', 'startDate', 'state']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('sprint_name'));
+          assert.strictEqual(item.startDate, '2027-01-01');
+          assert.strictEqual(item.endDate, '2027-01-14');
+          assert.strictEqual(item.state, 'New');
+          const location = insomnia.response.headers.find(header => header.key.toLowerCase() === 'location');
+          assert.ok(location && location.value.endsWith('/api/v1/projects/' + insomnia.environment.get('project_key') + '/sprints/' + item.id));
+          insomnia.environment.set('sprint_id', item.id);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(!insomnia.environment.get('sprint_id'), 'Clean up the previous test sprint first');
+        insomnia.environment.set('sprint_deleted', false);
+  - name: 04 - Reject invalid story points
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories'
+    meta:
+      id: req_env_stories_v1_4
+      sortKey: 4
+    method: POST
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "name": "Invalid points",
+          "description": "",
+          "storyPoints": 4
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Reject invalid story points", () => {
+          assert.strictEqual(insomnia.response.code, 400);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+  - name: 05 - Reject missing description
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories'
+    meta:
+      id: req_env_stories_v1_5
+      sortKey: 5
+    method: POST
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "name": "Missing description"
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Reject missing description", () => {
+          assert.strictEqual(insomnia.response.code, 400);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+  - name: 06 - Create test story
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories/'
+    meta:
+      id: req_env_stories_v1_6
+      sortKey: 6
+    method: POST
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "name": "{{ _.story_name }}",
+          "description": "{{ _.story_description }}",
+          "storyPoints": 3
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Create test story", () => {
+          assert.strictEqual(insomnia.response.code, 201);
+          const item = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(item).sort(), ['description', 'id', 'name', 'projectId', 'sprintId', 'status', 'storyPoints']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('project_key') + ': ' + insomnia.environment.get('story_name'));
+          assert.strictEqual(item.description, insomnia.environment.get('story_description'));
+          assert.strictEqual(item.storyPoints, insomnia.environment.get('story_points'));
+          assert.strictEqual(item.status, 'New');
+          assert.strictEqual(item.sprintId, null);
+          const location = insomnia.response.headers.find(header => header.key.toLowerCase() === 'location');
+          assert.ok(location && location.value.endsWith('/api/v1/projects/' + insomnia.environment.get('project_key') + '/stories/' + item.id));
+          insomnia.environment.set('story_id', item.id);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(!insomnia.environment.get('story_id'), 'Clean up the previous test story first');
+        insomnia.environment.set('story_deleted', false);
+  - name: 07 - List project stories
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories'
+    meta:
+      id: req_env_stories_v1_7
+      sortKey: 7
+    method: GET
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("List project stories", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const items = insomnia.response.json();
+          assert.ok(Array.isArray(items));
+          assert.strictEqual(items.length, 1);
+          const item = items[0];
+          assert.deepStrictEqual(Object.keys(item).sort(), ['description', 'id', 'name', 'projectId', 'sprintId', 'status', 'storyPoints']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('project_key') + ': ' + insomnia.environment.get('story_name'));
+          assert.strictEqual(item.description, insomnia.environment.get('story_description'));
+          assert.strictEqual(item.storyPoints, insomnia.environment.get('story_points'));
+          assert.strictEqual(item.id, insomnia.environment.get('story_id'));
+          assert.strictEqual(item.status, 'New');
+          assert.strictEqual(item.sprintId, null);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('story_id'), 'Create the test story first');
+  - name: 08 - Get test story
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories/{{ _.story_id }}'
+    meta:
+      id: req_env_stories_v1_8
+      sortKey: 8
+    method: GET
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Get test story", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const item = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(item).sort(), ['description', 'id', 'name', 'projectId', 'sprintId', 'status', 'storyPoints']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('project_key') + ': ' + insomnia.environment.get('story_name'));
+          assert.strictEqual(item.description, insomnia.environment.get('story_description'));
+          assert.strictEqual(item.storyPoints, insomnia.environment.get('story_points'));
+          assert.strictEqual(item.id, insomnia.environment.get('story_id'));
+          assert.strictEqual(item.status, 'New');
+          assert.strictEqual(item.sprintId, null);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('story_id'), 'Create the test story first');
+  - name: 09 - Update test story
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories/{{ _.story_id }}'
+    meta:
+      id: req_env_stories_v1_9
+      sortKey: 9
+    method: PUT
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "name": "{{ _.story_name }}",
+          "description": "{{ _.story_description }}",
+          "storyPoints": 8
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Update test story", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const item = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(item).sort(), ['description', 'id', 'name', 'projectId', 'sprintId', 'status', 'storyPoints']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('project_key') + ': ' + insomnia.environment.get('story_name'));
+          assert.strictEqual(item.description, insomnia.environment.get('story_description'));
+          assert.strictEqual(item.storyPoints, insomnia.environment.get('story_points'));
+          assert.strictEqual(item.id, insomnia.environment.get('story_id'));
+          assert.strictEqual(item.status, 'New');
+          assert.strictEqual(item.sprintId, null);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('story_id'), 'Create the test story first');
+        insomnia.environment.set('story_name', 'Insomnia updated story');
+        insomnia.environment.set('story_description', 'Updated by Insomnia API tests');
+        insomnia.environment.set('story_points', 8);
+  - name: 10 - Reject missing sprintId
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories/{{ _.story_id }}/sprint'
+    meta:
+      id: req_env_stories_v1_10
+      sortKey: 10
+    method: PATCH
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: '{}'
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Reject missing sprintId", () => {
+          assert.strictEqual(insomnia.response.code, 400);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('story_id'), 'Create the test story first');
+  - name: 11 - Reject nonpositive sprintId
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories/{{ _.story_id }}/sprint'
+    meta:
+      id: req_env_stories_v1_11
+      sortKey: 11
+    method: PATCH
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "sprintId": 0
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Reject nonpositive sprintId", () => {
+          assert.strictEqual(insomnia.response.code, 400);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('story_id'), 'Create the test story first');
+  - name: 12 - Assign test sprint
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories/{{ _.story_id }}/sprint'
+    meta:
+      id: req_env_stories_v1_12
+      sortKey: 12
+    method: PATCH
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: '{"sprintId": {{ _.sprint_id }}}'
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Assign test sprint", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const item = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(item).sort(), ['description', 'id', 'name', 'projectId', 'sprintId', 'status', 'storyPoints']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('project_key') + ': ' + insomnia.environment.get('story_name'));
+          assert.strictEqual(item.description, insomnia.environment.get('story_description'));
+          assert.strictEqual(item.storyPoints, insomnia.environment.get('story_points'));
+          assert.strictEqual(item.id, insomnia.environment.get('story_id'));
+          assert.strictEqual(item.sprintId, insomnia.environment.get('sprint_id'));
+          assert.strictEqual(item.status, 'New');
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('story_id'), 'Create the test story first');
+        assert.ok(insomnia.environment.get('sprint_id'));
+  - name: 13 - List sprint stories
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints/{{ _.sprint_id }}/stories'
+    meta:
+      id: req_env_stories_v1_13
+      sortKey: 13
+    method: GET
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("List sprint stories", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const items = insomnia.response.json();
+          assert.ok(Array.isArray(items));
+          assert.strictEqual(items.length, 1);
+          const item = items[0];
+          assert.deepStrictEqual(Object.keys(item).sort(), ['description', 'id', 'name', 'projectId', 'sprintId', 'status', 'storyPoints']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('project_key') + ': ' + insomnia.environment.get('story_name'));
+          assert.strictEqual(item.description, insomnia.environment.get('story_description'));
+          assert.strictEqual(item.storyPoints, insomnia.environment.get('story_points'));
+          assert.strictEqual(item.id, insomnia.environment.get('story_id'));
+          assert.strictEqual(item.sprintId, insomnia.environment.get('sprint_id'));
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('story_id'), 'Create the test story first');
+        assert.ok(insomnia.environment.get('sprint_id'));
+  - name: 14 - Reject skipping status steps
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories/{{ _.story_id }}/status'
+    meta:
+      id: req_env_stories_v1_14
+      sortKey: 14
+    method: PATCH
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "status": "Completed"
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Reject skipping status steps", () => {
+          assert.strictEqual(insomnia.response.code, 409);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('story_id'), 'Create the test story first');
+  - name: 15 - Advance status to In preparation
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories/{{ _.story_id }}/status'
+    meta:
+      id: req_env_stories_v1_15
+      sortKey: 15
+    method: PATCH
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "status": "In preparation"
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Advance status to In preparation", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const item = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(item).sort(), ['description', 'id', 'name', 'projectId', 'sprintId', 'status', 'storyPoints']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('project_key') + ': ' + insomnia.environment.get('story_name'));
+          assert.strictEqual(item.description, insomnia.environment.get('story_description'));
+          assert.strictEqual(item.storyPoints, insomnia.environment.get('story_points'));
+          assert.strictEqual(item.id, insomnia.environment.get('story_id'));
+          assert.strictEqual(item.sprintId, insomnia.environment.get('sprint_id'));
+          assert.strictEqual(item.status, "In preparation");
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('story_id'), 'Create the test story first');
+  - name: 16 - Advance status to Ready
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories/{{ _.story_id }}/status'
+    meta:
+      id: req_env_stories_v1_16
+      sortKey: 16
+    method: PATCH
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "status": "Ready"
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Advance status to Ready", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const item = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(item).sort(), ['description', 'id', 'name', 'projectId', 'sprintId', 'status', 'storyPoints']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('project_key') + ': ' + insomnia.environment.get('story_name'));
+          assert.strictEqual(item.description, insomnia.environment.get('story_description'));
+          assert.strictEqual(item.storyPoints, insomnia.environment.get('story_points'));
+          assert.strictEqual(item.id, insomnia.environment.get('story_id'));
+          assert.strictEqual(item.sprintId, insomnia.environment.get('sprint_id'));
+          assert.strictEqual(item.status, "Ready");
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('story_id'), 'Create the test story first');
+  - name: 17 - Advance status to Development
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories/{{ _.story_id }}/status'
+    meta:
+      id: req_env_stories_v1_17
+      sortKey: 17
+    method: PATCH
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "status": "Development"
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Advance status to Development", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const item = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(item).sort(), ['description', 'id', 'name', 'projectId', 'sprintId', 'status', 'storyPoints']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('project_key') + ': ' + insomnia.environment.get('story_name'));
+          assert.strictEqual(item.description, insomnia.environment.get('story_description'));
+          assert.strictEqual(item.storyPoints, insomnia.environment.get('story_points'));
+          assert.strictEqual(item.id, insomnia.environment.get('story_id'));
+          assert.strictEqual(item.sprintId, insomnia.environment.get('sprint_id'));
+          assert.strictEqual(item.status, "Development");
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('story_id'), 'Create the test story first');
+  - name: 18 - Advance status to Test
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories/{{ _.story_id }}/status'
+    meta:
+      id: req_env_stories_v1_18
+      sortKey: 18
+    method: PATCH
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "status": "Test"
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Advance status to Test", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const item = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(item).sort(), ['description', 'id', 'name', 'projectId', 'sprintId', 'status', 'storyPoints']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('project_key') + ': ' + insomnia.environment.get('story_name'));
+          assert.strictEqual(item.description, insomnia.environment.get('story_description'));
+          assert.strictEqual(item.storyPoints, insomnia.environment.get('story_points'));
+          assert.strictEqual(item.id, insomnia.environment.get('story_id'));
+          assert.strictEqual(item.sprintId, insomnia.environment.get('sprint_id'));
+          assert.strictEqual(item.status, "Test");
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('story_id'), 'Create the test story first');
+  - name: 19 - Advance status to Completed
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories/{{ _.story_id }}/status'
+    meta:
+      id: req_env_stories_v1_19
+      sortKey: 19
+    method: PATCH
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "status": "Completed"
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Advance status to Completed", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const item = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(item).sort(), ['description', 'id', 'name', 'projectId', 'sprintId', 'status', 'storyPoints']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('project_key') + ': ' + insomnia.environment.get('story_name'));
+          assert.strictEqual(item.description, insomnia.environment.get('story_description'));
+          assert.strictEqual(item.storyPoints, insomnia.environment.get('story_points'));
+          assert.strictEqual(item.id, insomnia.environment.get('story_id'));
+          assert.strictEqual(item.sprintId, insomnia.environment.get('sprint_id'));
+          assert.strictEqual(item.status, "Completed");
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('story_id'), 'Create the test story first');
+  - name: 20 - Unassign test sprint
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories/{{ _.story_id }}/sprint'
+    meta:
+      id: req_env_stories_v1_20
+      sortKey: 20
+    method: PATCH
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: |-
+        {
+          "sprintId": null
+        }
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Unassign test sprint", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const item = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(item).sort(), ['description', 'id', 'name', 'projectId', 'sprintId', 'status', 'storyPoints']);
+          assert.ok(Number.isInteger(item.id) && item.id > 0);
+          assert.strictEqual(item.projectId, insomnia.environment.get('project_id'));
+          assert.strictEqual(item.name, insomnia.environment.get('project_key') + ': ' + insomnia.environment.get('story_name'));
+          assert.strictEqual(item.description, insomnia.environment.get('story_description'));
+          assert.strictEqual(item.storyPoints, insomnia.environment.get('story_points'));
+          assert.strictEqual(item.id, insomnia.environment.get('story_id'));
+          assert.strictEqual(item.sprintId, null);
+          assert.strictEqual(item.status, 'Completed');
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('story_id'), 'Create the test story first');
+  - name: 21 - Verify sprint has no stories
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints/{{ _.sprint_id }}/stories'
+    meta:
+      id: req_env_stories_v1_21
+      sortKey: 21
+    method: GET
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Verify sprint has no stories", () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          assert.deepStrictEqual(insomnia.response.json(), []);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('sprint_id'), 'Create the test sprint first');
+  - name: 22 - Delete test story
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories/{{ _.story_id }}'
+    meta:
+      id: req_env_stories_v1_22
+      sortKey: 22
+    method: DELETE
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Delete test story", () => {
+          assert.strictEqual(insomnia.response.code, 204);
+          assert.strictEqual(insomnia.response.text(), '');
+          insomnia.environment.set('story_deleted', true);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('story_id'), 'Create the test story first');
+  - name: 23 - Verify deleted story
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/stories/{{ _.story_id }}'
+    meta:
+      id: req_env_stories_v1_23
+      sortKey: 23
+    method: GET
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Verify deleted story", () => {
+          assert.strictEqual(insomnia.response.code, 404);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('story_id'), 'Create the test story first');
+        assert.strictEqual(insomnia.environment.get('story_deleted'), true, 'Delete the story first');
+  - name: 24 - Delete test sprint
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints/{{ _.sprint_id }}'
+    meta:
+      id: req_env_stories_v1_24
+      sortKey: 24
+    method: DELETE
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Delete test sprint", () => {
+          assert.strictEqual(insomnia.response.code, 204);
+          assert.strictEqual(insomnia.response.text(), '');
+          insomnia.environment.set('sprint_deleted', true);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('sprint_id'), 'Create the test sprint first');
+        assert.ok(!insomnia.environment.get('story_id') || insomnia.environment.get('story_deleted'), 'Delete the test story first');
+  - name: 25 - Verify deleted sprint
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}/sprints/{{ _.sprint_id }}'
+    meta:
+      id: req_env_stories_v1_25
+      sortKey: 25
+    method: GET
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Verify deleted sprint", () => {
+          assert.strictEqual(insomnia.response.code, 404);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(insomnia.environment.get('sprint_id'), 'Create the test sprint first');
+        assert.strictEqual(insomnia.environment.get('sprint_deleted'), true, 'Delete the sprint first');
+  - name: 26 - Delete test project
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}'
+    meta:
+      id: req_env_stories_v1_26
+      sortKey: 26
+    method: DELETE
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Delete test project", () => {
+          assert.strictEqual(insomnia.response.code, 204);
+          assert.strictEqual(insomnia.response.text(), '');
+          for (const key of ['project_id', 'sprint_id', 'story_id']) insomnia.environment.unset(key);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_id'), 'Create the test project first');
+        assert.ok(!insomnia.environment.get('sprint_id') || insomnia.environment.get('sprint_deleted'), 'Delete the test sprint first');
+  - name: 27 - Verify deleted project
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}'
+    meta:
+      id: req_env_stories_v1_27
+      sortKey: 27
+    method: GET
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test("Verify deleted project", () => {
+          assert.strictEqual(insomnia.response.code, 404);
+        });
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_key'));
+        assert.ok(!insomnia.environment.get('project_id'), 'Delete the test project first');
+environments:
+  name: Base Environment
+  meta:
+    id: env_stories_v1
+  data:
+    base_url: http://localhost:8080
+    keycloak_url: http://localhost:8081
+    realm: projects-api
+    client_id: projects-api
+    username: ''
+    password: ''
+    access_token: ''
+    project_key: ''
+    project_id: ''
+    project_name: ''
+    updated_project_name: ''
+    sprint_id: ''
+    sprint_name: Insomnia sprint
+    sprint_deleted: false
+    story_id: ''
+    story_name: Insomnia story
+    story_description: Created by Insomnia API tests
+    story_points: 3
+    story_deleted: false
