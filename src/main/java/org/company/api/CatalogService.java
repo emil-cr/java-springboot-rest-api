@@ -1,5 +1,6 @@
 package org.company.api;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 import org.company.api.Models.*;
@@ -82,21 +83,21 @@ public class CatalogService {
                 .query(SPRINT).optional().orElseThrow(() -> ApiException.notFound("Sprint"));
     }
 
-    public Sprint createSprint(String key, SprintRequest request) {
+    public Sprint createSprint(String key, String name, LocalDate startDate, LocalDate endDate) {
         int projectId = lockProject(key).id();
         int id = db.sql("""
                 INSERT INTO "Sprints" ("Name", "StartDate", "EndDate", "State", "ProjectId")
                 VALUES (?, ?, ?, 'New', ?) RETURNING "Id"
-                """).params(request.name(), request.startDate(), request.endDate(), projectId).query(Integer.class).single();
+                """).params(name, startDate, endDate, projectId).query(Integer.class).single();
         return sprint(projectId, id);
     }
 
-    public Sprint updateSprint(String key, int id, SprintRequest request) {
+    public Sprint updateSprint(String key, int id, String name, LocalDate startDate, LocalDate endDate) {
         int projectId = lockProject(key).id();
         sprint(projectId, id);
         db.sql("""
                 UPDATE "Sprints" SET "Name" = ?, "StartDate" = ?, "EndDate" = ? WHERE "ProjectId" = ? AND "Id" = ?
-                """).params(request.name(), request.startDate(), request.endDate(), projectId, id).update();
+                """).params(name, startDate, endDate, projectId, id).update();
         return sprint(projectId, id);
     }
 
