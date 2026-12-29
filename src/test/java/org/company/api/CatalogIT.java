@@ -222,7 +222,7 @@ class CatalogIT {
             assertThat(apiDocs.at(storyPath + operation + "/description").asText()).isNotBlank();
         }
         assertThat(apiDocs.at(
-                "/paths/~1api~1v1~1projects~1{key}~1sprints~1{sprintId}~1stories/get/description").asText()).isNotBlank();
+                "/paths/~1api~1v1~1projects~1{key}~1sprints~1{sprint-id}~1stories/get/description").asText()).isNotBlank();
         assertThat(apiDocs.at(storyPath + "~1{id}/get/responses/200/content/*~1*/schema/$ref").asText())
                 .isEqualTo("#/components/schemas/StoryModel");
         for (String operation : List.of("/post", "~1{id}/put")) {

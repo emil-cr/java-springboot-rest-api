@@ -110,7 +110,7 @@ through supported environment variables.
   `PATCH /{id}/close`.
 - `/api/v1/projects/{key}/stories`: CRUD plus `PATCH /{id}/status` and
   `PATCH /{id}/sprint` (explicit `{"sprintId":null}` unassigns).
-- `/api/v1/projects/{key}/sprints/{id}/stories`: list stories ordered by ID.
+- `/api/v1/projects/{key}/sprints/{sprint-id}/stories`: list stories ordered by ID.
 
 Keys are exactly five uppercase letters. Project names and per-project sprint
 names are case-insensitively unique. Story names receive the `{key}: ` prefix

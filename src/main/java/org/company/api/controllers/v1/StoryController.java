@@ -27,10 +27,10 @@ public class StoryController {
         return service.stories(key).stream().map(StoryModel::from).toList();
     }
 
-    @GetMapping("/sprints/{sprintId}/stories")
+    @GetMapping("/sprints/{sprint-id}/stories")
     @Operation(summary = "List sprint stories",
             description = "Return stories assigned to the specified sprint within the project, ordered by ID.")
-    List<StoryModel> sprintStories(@PathVariable String key, @PathVariable int sprintId) {
+    List<StoryModel> sprintStories(@PathVariable String key, @PathVariable("sprint-id") int sprintId) {
         return service.sprintStories(key, sprintId).stream().map(StoryModel::from).toList();
     }
 
