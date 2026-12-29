@@ -14,12 +14,6 @@ public final class Models {
                                  @NotBlank String description, @NotNull @Pattern(regexp = "[A-Z]{5}") String key) {}
     public record ProjectUpdateV2(@NotBlank @Size(max = 200) String name, @NotBlank String description) {}
     public record Sprint(int id, String name, LocalDate startDate, LocalDate endDate, String state, int projectId) {}
-    public record SprintRequest(@NotBlank @Size(max = 200) String name,
-                                @NotNull LocalDate startDate, @NotNull LocalDate endDate) {
-        @AssertTrue(message = "End date must be on or after start date.")
-        @JsonProperty(access = JsonProperty.Access.READ_ONLY)
-        public boolean isDatesValid() { return startDate == null || endDate == null || !endDate.isBefore(startDate); }
-    }
     public record Story(int id, String name, String description, String status, int projectId,
                         Integer sprintId, Integer storyPoints) {}
     public record StoryRequest(@NotBlank @Size(max = 200) String name, @NotNull String description, Integer storyPoints) {

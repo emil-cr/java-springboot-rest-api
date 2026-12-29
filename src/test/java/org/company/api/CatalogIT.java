@@ -204,6 +204,17 @@ class CatalogIT {
             assertThat(tag.get("name").asText()).isEqualTo("Projects v1");
             assertThat(tag.get("description").asText()).isNotBlank();
         });
+        String sprintPath = "/paths/~1api~1v1~1projects~1{project-key}~1sprints";
+        for (String operation : List.of("/get", "/post", "~1{id}/get", "~1{id}/put",
+                "~1{id}~1activate/patch", "~1{id}~1close/patch", "~1{id}/delete")) {
+            assertThat(apiDocs.at(sprintPath + operation + "/description").asText()).isNotBlank();
+        }
+        assertThat(apiDocs.at(sprintPath + "~1{id}/get/responses/200/content/*~1*/schema/$ref").asText())
+                .isEqualTo("#/components/schemas/SprintModel");
+        for (String operation : List.of("/post", "~1{id}/put")) {
+            assertThat(apiDocs.at(sprintPath + operation + "/requestBody/content/application~1json/schema/$ref").asText())
+                    .isEqualTo("#/components/schemas/SprintPayload");
+        }
         assertThat(request("GET", "/swagger", null, null).statusCode()).isEqualTo(302);
     }
 
@@ -270,6 +281,9 @@ class CatalogIT {
                 "{\"name\":\"Sprint\",\"startDate\":\"2027-01-14\",\"endDate\":\"2027-01-01\"}").statusCode()).isEqualTo(400);
         assertThat(request("POST", "/api/v1/projects/ABCDE/sprints", "{\"name\":\"Sprint\"}").statusCode()).isEqualTo(400);
         int id = sprint("ABCDE", "Sprint");
+        assertThat(request("PUT", "/api/v1/projects/ABCDE/sprints/" + id,
+                "{\"name\":\"Renamed\",\"startDate\":\"2027-01-14\",\"endDate\":\"2027-01-01\"}").statusCode()).isEqualTo(400);
+        assertThat(success("GET", "/api/v1/projects/ABCDE/sprints/" + id, null, 200).get("name").asText()).isEqualTo("Sprint");
         assertThat(request("POST", "/api/v1/projects/ABCDE/sprints",
                 "{\"name\":\"sprint\",\"startDate\":\"2027-01-01\",\"endDate\":\"2027-01-01\"}").statusCode()).isEqualTo(409);
         sprint("FGHIJ", "Sprint");
