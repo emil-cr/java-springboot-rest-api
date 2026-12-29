@@ -23,6 +23,7 @@ jobs:
 
       - name: Check workflows
         id: actionlint
+        shell: bash
         run: |
           docker run --rm --volume "$GITHUB_WORKSPACE:/repo:ro" --workdir /repo \
             rhysd/actionlint:latest -format '{{json .}}' > actionlint-results.json
@@ -31,6 +32,7 @@ jobs:
         if: always() && steps.actionlint.outcome != 'skipped'
         env:
           ACTIONLINT_OUTCOME: ${{ steps.actionlint.outcome }}
+        shell: bash
         run: |
           test -s actionlint-results.json || { echo "actionlint did not produce a report" >&2; exit 1; }
           jq -r '
