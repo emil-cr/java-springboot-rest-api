@@ -1,8 +1,9 @@
-package org.company.api;
+package org.company.api.controllers.v1;
 
 import java.net.URI;
 import java.util.List;
 import jakarta.validation.Valid;
+import org.company.api.CatalogService;
 import org.company.api.Models.*;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;

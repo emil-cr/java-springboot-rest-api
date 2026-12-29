@@ -8,6 +8,7 @@ import java.security.interfaces.RSAPublicKey;
 import java.time.*;
 import java.util.List;
 import java.util.UUID;
+import org.company.api.controllers.v1.models.ProjectPayload;
 import com.nimbusds.jose.jwk.*;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import org.flywaydb.core.Flyway;
@@ -147,7 +148,7 @@ class CatalogIT {
     }
 
     private void project(String key, String name) throws Exception {
-        success("POST", "/api/v1/projects", json.writeValueAsString(new Models.ProjectCreateV1(name, "Description", key)), 201);
+        success("POST", "/api/v1/projects", json.writeValueAsString(new ProjectPayload(name, "Description", key)), 201);
     }
 
     private int sprint(String key, String name) throws Exception {
@@ -189,6 +190,20 @@ class CatalogIT {
         var docs = request("GET", "/openapi/v1.json", null, null);
         assertThat(docs.statusCode()).isEqualTo(200);
         assertThat(json.readTree(docs.body()).at("/components/securitySchemes/Bearer/scheme").asText()).isEqualTo("bearer");
+        assertThat(json.readTree(docs.body()).at(
+                "/paths/~1api~1v1~1projects~1{key}/get/responses/200/content/*~1*/schema/$ref").asText())
+                .isEqualTo("#/components/schemas/ProjectModel");
+        JsonNode apiDocs = json.readTree(docs.body());
+        for (String operation : List.of(
+                "~1api~1v1~1projects/get", "~1api~1v1~1projects/post",
+                "~1api~1v1~1projects~1{key}/get", "~1api~1v1~1projects~1{key}/put",
+                "~1api~1v1~1projects~1{key}/delete")) {
+            assertThat(apiDocs.at("/paths/" + operation + "/description").asText()).isNotBlank();
+        }
+        assertThat(apiDocs.get("tags")).anySatisfy(tag -> {
+            assertThat(tag.get("name").asText()).isEqualTo("Projects v1");
+            assertThat(tag.get("description").asText()).isNotBlank();
+        });
         assertThat(request("GET", "/swagger", null, null).statusCode()).isEqualTo(302);
     }
 
@@ -234,7 +249,7 @@ class CatalogIT {
                 "{\"key\":\"ABCDEF\",\"displayName\":\"Demo\",\"description\":\"x\"}",
                 "{\"key\":\"ABCDE\",\"displayName\":\" \",\"description\":\"x\"}",
                 "{\"key\":\"ABCDE\",\"displayName\":\"Demo\"}",
-                json.writeValueAsString(new Models.ProjectCreateV1("x".repeat(201), "x", "ABCDE")))) {
+                json.writeValueAsString(new ProjectPayload("x".repeat(201), "x", "ABCDE")))) {
             assertThat(request("POST", "/api/v1/projects", body).statusCode()).isEqualTo(400);
         }
         project("ABCDE", "Demo");
