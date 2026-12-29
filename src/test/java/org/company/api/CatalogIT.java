@@ -195,6 +195,24 @@ class CatalogIT {
                 "/paths/~1api~1v1~1projects~1{key}/get/responses/200/content/*~1*/schema/$ref").asText())
                 .isEqualTo("#/components/schemas/ProjectModel");
         JsonNode apiDocs = json.readTree(docs.body());
+        String projectV2Path = "/paths/~1api~1v2~1projects";
+        for (String operation : List.of("/get", "/post", "~1{key}/get", "~1{key}/put", "~1{key}/delete")) {
+            assertThat(apiDocs.at(projectV2Path + operation + "/description").asText()).isNotBlank();
+        }
+        assertThat(apiDocs.at(projectV2Path + "~1{key}/get/responses/200/content/*~1*/schema/$ref").asText())
+                .isEqualTo("#/components/schemas/ProjectModelV2");
+        assertThat(apiDocs.at(projectV2Path + "/post/requestBody/content/application~1json/schema/$ref").asText())
+                .isEqualTo("#/components/schemas/ProjectPayloadV2");
+        assertThat(apiDocs.at(projectV2Path + "~1{key}/put/requestBody/content/application~1json/schema/$ref").asText())
+                .isEqualTo("#/components/schemas/ProjectUpdatePayloadV2");
+        JsonNode v1Properties = apiDocs.at("/components/schemas/ProjectModel/properties");
+        assertThat(v1Properties.has("displayName")).isTrue();
+        assertThat(v1Properties.has("name")).isFalse();
+        assertThat(v1Properties.has("createdAt")).isFalse();
+        JsonNode v2Properties = apiDocs.at("/components/schemas/ProjectModelV2/properties");
+        assertThat(v2Properties.has("name")).isTrue();
+        assertThat(v2Properties.has("createdAt")).isTrue();
+        assertThat(v2Properties.has("displayName")).isFalse();
         for (String operation : List.of(
                 "~1api~1v1~1projects/get", "~1api~1v1~1projects/post",
                 "~1api~1v1~1projects~1{key}/get", "~1api~1v1~1projects~1{key}/put",

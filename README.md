@@ -216,10 +216,18 @@ The `community` image tag tracks releases; follow SonarQube's upgrade guidance
 before pulling a newer image for an existing database. This setup binds only
 to localhost and is intended for local development, not production hosting.
 
-### Insomnia project API tests
+### Insomnia API tests
 
-Import [the Projects v1 YAML collection](insomnia/projects-v1.yaml) into Insomnia.
-The collection uses a portable workspace ID so Insomnia 11.2.0 also imports
+Import the relevant YAML collection into Insomnia:
+
+| Collection | Request order | Coverage |
+| --- | --- | --- |
+| [Projects v1](insomnia/projects-v1.yaml) | 00-12 | CRUD, validation, authentication, duplicate conflicts |
+| [Projects v2](insomnia/projects-v2.yaml) | 00-12 | CRUD, validation, authentication, duplicate conflicts, creation timestamps |
+| [Sprints v1](insomnia/sprints-v1.yaml) | 00-17 | CRUD, date validation, uniqueness, activation and closure |
+| [Stories v1](insomnia/stories-v1.yaml) | 00-27 | CRUD, points validation, status transitions, sprint assignment and listing |
+
+Each collection uses a portable workspace ID so Insomnia 11.2.0 also imports
 the base environment when importing into an existing collection. If you
 previously imported a version with an empty environment, re-import this file.
 Open **Manage Environments > Base Environment** and select the JSON editor
@@ -229,14 +237,17 @@ realm with a non-temporary password as described above.
 
 Create a private sub-environment with `username` and `password` for that realm
 user (not the Keycloak admin). Override `base_url` and `keycloak_url` if needed.
-Select that environment and run requests **00 through 12 in numbered order**
+Select that environment and run the collection's requests **in numbered order**
 using the collection runner. After-response scripts test authentication,
-v1 response fields, validation, duplicate conflicts, and project CRUD.
+version-specific response fields, validation, duplicate conflicts, and project CRUD.
 Request 00 obtains and stores the access token automatically.
 
-Each run creates a random five-letter test project and request 11 deletes it.
-If a run stops after creation, run request 11 to clean up before restarting;
-do not add sprints or stories to the test project. These tests change data:
+Each run creates a random five-letter test project. The sprint and story
+collections also create their own sprints and stories; no seeded IDs are needed.
+Cleanup is included at the end: project request 11, sprint requests 14 and 16,
+or story requests 22, 24 and 26. If interrupted, run the relevant delete requests
+for successfully created resources in child-to-parent order before restarting.
+Do not add unrelated sprints or stories to the test project. These tests change data:
 use a local development instance only. Keep credentials and tokens in a
 private environment and do not commit exports containing them.
 
