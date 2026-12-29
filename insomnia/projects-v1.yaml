@@ -1,0 +1,333 @@
+# yamllint disable rule:line-length
+---
+type: collection.insomnia.rest/5.0
+schema_version: '5.1'
+name: Projects API v1 tests
+meta:
+  id: __WORKSPACE_ID__
+  description: Run requests in numbered order against a local development instance. Configure a private environment with Keycloak
+    realm user credentials. The collection creates and deletes only its own test project.
+collection:
+  - name: 00 - Obtain access token
+    url: '{{ _.keycloak_url }}/realms/{{ _.realm }}/protocol/openid-connect/token'
+    meta:
+      id: req_projects_token
+      sortKey: 0
+    method: POST
+    headers:
+      - name: Content-Type
+        value: application/x-www-form-urlencoded
+    body:
+      mimeType: application/x-www-form-urlencoded
+      params:
+        - name: client_id
+          value: '{{ _.client_id }}'
+        - name: grant_type
+          value: password
+        - name: username
+          value: '{{ _.username }}'
+        - name: password
+          value: '{{ _.password }}'
+    scripts:
+      preRequest: |-
+        const assert = require('assert');
+        insomnia.environment.unset('access_token');
+        assert.ok(insomnia.environment.get('username'), 'Set username in a private environment');
+        assert.ok(insomnia.environment.get('password'), 'Set password in a private environment');
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('Authentication returns an access token', () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const body = insomnia.response.json();
+          assert.strictEqual(typeof body.access_token, 'string');
+          assert.ok(body.access_token.length > 0);
+          insomnia.environment.set('access_token', body.access_token);
+        });
+  - name: 01 - Reject anonymous access
+    url: '{{ _.base_url }}/api/v1/projects'
+    meta:
+      id: req_projects_unauthorized
+      sortKey: 1
+    method: GET
+    headers: []
+    authentication: {}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('Anonymous project requests return 401', () => {
+          assert.strictEqual(insomnia.response.code, 401);
+        });
+  - name: 02 - List projects
+    url: '{{ _.base_url }}/api/v1/projects'
+    meta:
+      id: req_projects_list
+      sortKey: 2
+    method: GET
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('List returns v1 projects ordered by ID', () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const projects = insomnia.response.json();
+          assert.ok(Array.isArray(projects));
+          for (const [index, project] of projects.entries()) {
+            assert.deepStrictEqual(Object.keys(project).sort(), ['description', 'displayName', 'id', 'key']);
+            assert.ok(Number.isInteger(project.id) && project.id > 0);
+            assert.match(project.key, /^[A-Z]{5}$/);
+            assert.strictEqual(typeof project.displayName, 'string');
+            assert.strictEqual(typeof project.description, 'string');
+            if (index > 0) assert.ok(project.id > projects[index - 1].id);
+          }
+        });
+  - name: 03 - Reject invalid project key
+    url: '{{ _.base_url }}/api/v1/projects'
+    meta:
+      id: req_projects_invalid_key
+      sortKey: 3
+    method: POST
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: '{"key":"abcde","displayName":"Invalid key test","description":"Must not be created"}'
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('Lowercase project key returns 400', () => {
+          assert.strictEqual(insomnia.response.code, 400);
+        });
+  - name: 04 - Reject blank display name
+    url: '{{ _.base_url }}/api/v1/projects'
+    meta:
+      id: req_projects_blank_name
+      sortKey: 4
+    method: POST
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: '{"key":"ZZZZZ","displayName":" ","description":"Must not be created"}'
+    scripts:
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('Blank display name returns 400', () => {
+          assert.strictEqual(insomnia.response.code, 400);
+        });
+  - name: 05 - Create test project
+    url: '{{ _.base_url }}/api/v1/projects/'
+    meta:
+      id: req_projects_create
+      sortKey: 5
+    method: POST
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: '{"key":"{{ _.project_key }}","displayName":"{{ _.project_name }}","description":"Created by Insomnia API tests"}'
+    scripts:
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('access_token'), 'Run request 00 first');
+        insomnia.environment.unset('project_id');
+        const key = Array.from({ length: 5 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');
+        insomnia.environment.set('project_key', key);
+        insomnia.environment.set('project_name', 'Insomnia project ' + key);
+        insomnia.environment.set('updated_project_name', 'Insomnia updated project ' + key);
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('Create returns 201, a v1 model, and Location', () => {
+          assert.strictEqual(insomnia.response.code, 201);
+          const project = insomnia.response.json();
+          assert.deepStrictEqual(Object.keys(project).sort(), ['description', 'displayName', 'id', 'key']);
+          assert.ok(Number.isInteger(project.id) && project.id > 0);
+          assert.strictEqual(project.key, insomnia.environment.get('project_key'));
+          assert.strictEqual(project.displayName, insomnia.environment.get('project_name'));
+          assert.strictEqual(project.description, 'Created by Insomnia API tests');
+          const location = insomnia.response.headers.find(header => header.key.toLowerCase() === 'location');
+          assert.ok(location, 'Missing Location header');
+          assert.ok(location.value.endsWith('/api/v1/projects/' + project.key));
+          insomnia.environment.set('project_id', project.id);
+        });
+  - name: 06 - Reject duplicate project
+    url: '{{ _.base_url }}/api/v1/projects'
+    meta:
+      id: req_projects_duplicate
+      sortKey: 6
+    method: POST
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: '{"key":"{{ _.project_key }}","displayName":"{{ _.project_name }}","description":"Duplicate test"}'
+    scripts:
+      preRequest: require('assert').ok(insomnia.environment.get('project_id'), 'Run request 05 successfully first');
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('Duplicate project returns 409', () => {
+          assert.strictEqual(insomnia.response.code, 409);
+        });
+  - name: 07 - Get test project
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}'
+    meta:
+      id: req_projects_get
+      sortKey: 7
+    method: GET
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      preRequest: require('assert').ok(insomnia.environment.get('project_id'), 'Run request 05 successfully first');
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('Get returns the created project', () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          assert.deepStrictEqual(insomnia.response.json(), {
+            id: insomnia.environment.get('project_id'),
+            key: insomnia.environment.get('project_key'),
+            displayName: insomnia.environment.get('project_name'),
+            description: 'Created by Insomnia API tests'
+          });
+        });
+  - name: 08 - Reject invalid update
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}'
+    meta:
+      id: req_projects_invalid_update
+      sortKey: 8
+    method: PUT
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: '{"displayName":" ","description":"Must not be updated"}'
+    scripts:
+      preRequest: require('assert').ok(insomnia.environment.get('project_id'), 'Run request 05 successfully first');
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('Invalid update returns 400', () => {
+          assert.strictEqual(insomnia.response.code, 400);
+        });
+  - name: 09 - Update test project
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}'
+    meta:
+      id: req_projects_update
+      sortKey: 9
+    method: PUT
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+      - name: Content-Type
+        value: application/json
+    body:
+      mimeType: application/json
+      text: '{"displayName":"{{ _.updated_project_name }}","description":"Updated by Insomnia API tests"}'
+    scripts:
+      preRequest: require('assert').ok(insomnia.environment.get('project_id'), 'Run request 05 successfully first');
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('Update preserves ID and key and returns changed fields', () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          assert.deepStrictEqual(insomnia.response.json(), {
+            id: insomnia.environment.get('project_id'),
+            key: insomnia.environment.get('project_key'),
+            displayName: insomnia.environment.get('updated_project_name'),
+            description: 'Updated by Insomnia API tests'
+          });
+        });
+  - name: 10 - Verify updated project in list
+    url: '{{ _.base_url }}/api/v1/projects/'
+    meta:
+      id: req_projects_list_updated
+      sortKey: 10
+    method: GET
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      preRequest: require('assert').ok(insomnia.environment.get('project_id'), 'Run request 05 successfully first');
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('List contains the persisted update', () => {
+          assert.strictEqual(insomnia.response.code, 200);
+          const projects = insomnia.response.json();
+          assert.ok(Array.isArray(projects));
+          const matches = projects.filter(project => project.key === insomnia.environment.get('project_key'));
+          assert.strictEqual(matches.length, 1);
+          assert.deepStrictEqual(matches[0], {
+            id: insomnia.environment.get('project_id'),
+            key: insomnia.environment.get('project_key'),
+            displayName: insomnia.environment.get('updated_project_name'),
+            description: 'Updated by Insomnia API tests'
+          });
+        });
+  - name: 11 - Delete test project
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}'
+    meta:
+      id: req_projects_delete
+      sortKey: 11
+    method: DELETE
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      preRequest: 'require(''assert'').ok(insomnia.environment.get(''project_id''), ''Refusing deletion: no successfully created
+        test project'');'
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('Delete returns 204 with no body', () => {
+          assert.strictEqual(insomnia.response.code, 204);
+          assert.strictEqual(insomnia.response.text(), '');
+          insomnia.environment.unset('project_id');
+        });
+  - name: 12 - Verify project was deleted
+    url: '{{ _.base_url }}/api/v1/projects/{{ _.project_key }}'
+    meta:
+      id: req_projects_deleted
+      sortKey: 12
+    method: GET
+    headers:
+      - name: Authorization
+        value: Bearer {{ _.access_token }}
+    scripts:
+      preRequest: |-
+        const assert = require('assert');
+        assert.ok(insomnia.environment.get('project_key'), 'Run request 05 first');
+        assert.ok(!insomnia.environment.get('project_id'), 'Run request 11 successfully first');
+      afterResponse: |-
+        const assert = require('assert');
+        insomnia.test('Deleted project returns 404', () => {
+          assert.strictEqual(insomnia.response.code, 404);
+        });
+environments:
+  name: Base Environment
+  meta:
+    id: env_projects_v1
+  data:
+    base_url: http://localhost:8080
+    keycloak_url: http://localhost:8081
+    realm: projects-api
+    client_id: projects-api
+    username: ''
+    password: ''
+    access_token: ''
+    project_key: ''
+    project_id: ''
+    project_name: ''
+    updated_project_name: ''

@@ -13,6 +13,9 @@
   <version>1.0.0</version>
   <properties>
     <java.version>25</java.version>
+    <sonar.projectKey>java-springboot-rest-api</sonar.projectKey>
+    <sonar.host.url>http://localhost:9000</sonar.host.url>
+    <sonar.scanner.skipJreProvisioning>true</sonar.scanner.skipJreProvisioning>
   </properties>
   <dependencies>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webmvc</artifactId></dependency>
@@ -38,6 +41,11 @@
   <build>
     <plugins>
       <plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin>
+      <plugin>
+        <groupId>org.sonarsource.scanner.maven</groupId>
+        <artifactId>sonar-maven-plugin</artifactId>
+        <version>5.9.0.7382</version>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId><artifactId>maven-failsafe-plugin</artifactId>
         <executions><execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution></executions>
