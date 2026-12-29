@@ -9,6 +9,7 @@ import java.time.*;
 import java.util.List;
 import java.util.UUID;
 import org.company.api.controllers.v1.models.ProjectPayload;
+import org.company.api.controllers.v1.models.StoryPayload;
 import com.nimbusds.jose.jwk.*;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import org.flywaydb.core.Flyway;
@@ -215,6 +216,23 @@ class CatalogIT {
             assertThat(apiDocs.at(sprintPath + operation + "/requestBody/content/application~1json/schema/$ref").asText())
                     .isEqualTo("#/components/schemas/SprintPayload");
         }
+        String storyPath = "/paths/~1api~1v1~1projects~1{key}~1stories";
+        for (String operation : List.of("/get", "/post", "~1{id}/get", "~1{id}/put",
+                "~1{id}~1status/patch", "~1{id}~1sprint/patch", "~1{id}/delete")) {
+            assertThat(apiDocs.at(storyPath + operation + "/description").asText()).isNotBlank();
+        }
+        assertThat(apiDocs.at(
+                "/paths/~1api~1v1~1projects~1{key}~1sprints~1{sprintId}~1stories/get/description").asText()).isNotBlank();
+        assertThat(apiDocs.at(storyPath + "~1{id}/get/responses/200/content/*~1*/schema/$ref").asText())
+                .isEqualTo("#/components/schemas/StoryModel");
+        for (String operation : List.of("/post", "~1{id}/put")) {
+            assertThat(apiDocs.at(storyPath + operation + "/requestBody/content/application~1json/schema/$ref").asText())
+                    .isEqualTo("#/components/schemas/StoryPayload");
+        }
+        assertThat(apiDocs.at(storyPath + "~1{id}~1status/patch/requestBody/content/application~1json/schema/$ref").asText())
+                .isEqualTo("#/components/schemas/StoryStatusPayload");
+        assertThat(apiDocs.at(storyPath + "~1{id}~1sprint/patch/requestBody/content/application~1json/schema/$ref").asText())
+                .isEqualTo("#/components/schemas/StoryAssignmentPayload");
         assertThat(request("GET", "/swagger", null, null).statusCode()).isEqualTo(302);
     }
 
@@ -300,10 +318,10 @@ class CatalogIT {
         project("ABCDE", "Demo");
         String base = "/api/v1/projects/ABCDE/stories";
         for (String body : List.of("{\"name\":\"Work\",\"description\":\"\",\"storyPoints\":4}",
-                "{\"name\":\"Work\"}", json.writeValueAsString(new Models.StoryRequest("x".repeat(194), "", 1)))) {
+                "{\"name\":\"Work\"}", json.writeValueAsString(new StoryPayload("x".repeat(194), "", 1)))) {
             assertThat(request("POST", base, body).statusCode()).isEqualTo(400);
         }
-        var created = success("POST", base, json.writeValueAsString(new Models.StoryRequest("x".repeat(193), "", null)), 201);
+        var created = success("POST", base, json.writeValueAsString(new StoryPayload("x".repeat(193), "", null)), 201);
         assertThat(created.get("name").asText()).hasSize(200).startsWith("ABCDE: ");
         assertThat(created.get("status").asText()).isEqualTo("New");
         assertThat(created.get("sprintId").isNull()).isTrue();

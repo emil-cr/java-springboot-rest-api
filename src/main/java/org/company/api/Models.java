@@ -2,9 +2,7 @@ package org.company.api;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.Set;
 import jakarta.validation.constraints.*;
-import com.fasterxml.jackson.annotation.JsonProperty;
 
 public final class Models {
     private Models() {}
@@ -16,11 +14,4 @@ public final class Models {
     public record Sprint(int id, String name, LocalDate startDate, LocalDate endDate, String state, int projectId) {}
     public record Story(int id, String name, String description, String status, int projectId,
                         Integer sprintId, Integer storyPoints) {}
-    public record StoryRequest(@NotBlank @Size(max = 200) String name, @NotNull String description, Integer storyPoints) {
-        @AssertTrue(message = "Story points must be 1, 2, 3, 5, 8, 13, or 20.")
-        @JsonProperty(access = JsonProperty.Access.READ_ONLY)
-        public boolean isPointsValid() { return storyPoints == null || Set.of(1, 2, 3, 5, 8, 13, 20).contains(storyPoints); }
-    }
-    public record StatusRequest(@NotBlank String status) {}
-    public record AssignmentRequest(@JsonProperty(required = true) @Positive Integer sprintId) {}
 }

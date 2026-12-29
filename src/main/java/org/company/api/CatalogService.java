@@ -160,26 +160,26 @@ public class CatalogService {
         return prefixed;
     }
 
-    public Story createStory(String key, StoryRequest request) {
-        String name = prefixName(key, request.name());
+    public Story createStory(String key, String name, String description, Integer storyPoints) {
+        String prefixedName = prefixName(key, name);
         int projectId = lockProject(key).id();
         int id = db.sql("""
                 INSERT INTO stories (name, description, project_id, story_points) VALUES (:name, :description, :project, :points)
                 RETURNING id
-                """).param("name", name).param("description", request.description()).param("project", projectId)
-                .param("points", request.storyPoints(), java.sql.Types.INTEGER).query(Integer.class).single();
+                """).param("name", prefixedName).param("description", description).param("project", projectId)
+                .param("points", storyPoints, java.sql.Types.INTEGER).query(Integer.class).single();
         return story(projectId, id);
     }
 
-    public Story updateStory(String key, int id, StoryRequest request) {
-        String name = prefixName(key, request.name());
+    public Story updateStory(String key, int id, String name, String description, Integer storyPoints) {
+        String prefixedName = prefixName(key, name);
         int projectId = lockProject(key).id();
         story(projectId, id);
         db.sql("""
                 UPDATE stories SET name = :name, description = :description, story_points = :points
                 WHERE project_id = :project AND id = :id
-                """).param("name", name).param("description", request.description())
-                .param("points", request.storyPoints(), java.sql.Types.INTEGER).param("project", projectId).param("id", id).update();
+                """).param("name", prefixedName).param("description", description)
+                .param("points", storyPoints, java.sql.Types.INTEGER).param("project", projectId).param("id", id).update();
         return story(projectId, id);
     }
 
