@@ -163,6 +163,85 @@ not ported.
 
 ## Tests and CI
 
+### Local SonarQube
+
+The optional `sonar` Compose profile runs SonarQube Community Build with its
+own PostgreSQL database and persistent volumes. Normal Compose startup and CI
+do not start these services.
+
+```powershell
+$env:POSTGRES_PASSWORD = Read-Host 'Local database password'
+$env:SONAR_DB_PASSWORD = Read-Host 'SonarQube database password'
+docker compose --profile sonar up -d --wait --wait-timeout 600 sonarqube
+```
+
+Open http://localhost:9000, sign in with the initial `admin` / `admin`
+credentials, and change the admin password. Create a local project with key
+`java-springboot-rest-api` and generate a project analysis token under
+**My Account > Security**.
+
+From the repository root, with JDK 25, Maven and Docker available:
+
+```powershell
+$env:SONAR_TOKEN = Read-Host 'SonarQube analysis token'
+try {
+    mvn -B -ntp clean verify sonar:sonar
+} finally {
+    Remove-Item Env:\SONAR_TOKEN
+}
+```
+
+The pinned Maven scanner uses the installed JDK 25 rather than downloading a
+separate JRE, and analyzes Java sources, compiled classes and tests.
+It does not run during a normal Maven build. Its default URL is explicitly
+`http://localhost:9000` so scans do not go to SonarQube Cloud. Override it with
+`"-Dsonar.host.url=http://localhost:9001"` if you set `SONAR_PORT=9001`, and use
+`"-Dsonar.projectKey=your-project-key"` for a different project.
+Test coverage is not reported unless you separately configure a JaCoCo XML
+report. To fail the scan when the quality gate fails, add
+`"-Dsonar.qualitygate.wait=true"`.
+
+SonarQube needs additional Docker VM memory and Elasticsearch host limits:
+`vm.max_map_count` must be at least `524288` and `fs.file-max` at least
+`131072`. Configure these on the Linux Docker host/VM if startup logs report
+insufficient limits; do not disable Elasticsearch bootstrap checks.
+Use `docker compose --profile sonar logs sonarqube` to diagnose startup.
+
+Stop just the Sonar services with
+`docker compose --profile sonar stop sonarqube sonar-database`.
+Their data survives restarts. Reuse the original database password; changing
+an environment variable does not change an existing PostgreSQL user's password.
+If `SONAR_DB_PASSWORD` is omitted, it uses `POSTGRES_PASSWORD`.
+The `community` image tag tracks releases; follow SonarQube's upgrade guidance
+before pulling a newer image for an existing database. This setup binds only
+to localhost and is intended for local development, not production hosting.
+
+### Insomnia project API tests
+
+Import [the Projects v1 YAML collection](insomnia/projects-v1.yaml) into Insomnia.
+The collection uses a portable workspace ID so Insomnia 11.2.0 also imports
+the base environment when importing into an existing collection. If you
+previously imported a version with an empty environment, re-import this file.
+Open **Manage Environments > Base Environment** and select the JSON editor
+if the key-value table is empty; the defaults are stored as JSON environment data.
+Start the local API and Keycloak, then create a user in the `projects-api`
+realm with a non-temporary password as described above.
+
+Create a private sub-environment with `username` and `password` for that realm
+user (not the Keycloak admin). Override `base_url` and `keycloak_url` if needed.
+Select that environment and run requests **00 through 12 in numbered order**
+using the collection runner. After-response scripts test authentication,
+v1 response fields, validation, duplicate conflicts, and project CRUD.
+Request 00 obtains and stores the access token automatically.
+
+Each run creates a random five-letter test project and request 11 deletes it.
+If a run stops after creation, run request 11 to clean up before restarting;
+do not add sprints or stories to the test project. These tests change data:
+use a local development instance only. Keep credentials and tokens in a
+private environment and do not commit exports containing them.
+
+### Maven integration tests
+
 ```powershell
 mvn -B -ntp verify
 ```

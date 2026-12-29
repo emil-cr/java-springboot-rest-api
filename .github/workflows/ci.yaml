@@ -50,7 +50,7 @@ jobs:
       - name: Build Docker image
         shell: bash
         run: |
-          docker build -t "${API_IMAGE:-java-springboot-rest-api:local}" .
+          docker build -t "${API_IMAGE:-java-rest-api:latest}" .
 
       - name: Validate and start Compose
         shell: bash

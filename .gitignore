@@ -4,3 +4,4 @@
 *.iml
 .env
 *.log
+.sonar/spring-context-model.json
