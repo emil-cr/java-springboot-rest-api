@@ -1,4 +1,4 @@
-package org.company.api;
+package org.company.api.controllers;
 
 import java.time.Instant;
 import org.springframework.web.bind.annotation.GetMapping;

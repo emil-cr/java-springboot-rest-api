@@ -9,13 +9,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 public final class Models {
     private Models() {}
 
-    public record Project(int id, String key, String name, String description, Instant createdAt) {
-        public ProjectV1 v1() { return new ProjectV1(id, key, name, description); }
-    }
-    public record ProjectV1(int id, String key, String displayName, String description) {}
-    public record ProjectCreateV1(@NotBlank @Size(max = 200) String displayName,
-                                 @NotBlank String description, @NotNull @Pattern(regexp = "[A-Z]{5}") String key) {}
-    public record ProjectUpdateV1(@NotBlank @Size(max = 200) String displayName, @NotBlank String description) {}
+    public record Project(int id, String key, String name, String description, Instant createdAt) {}
     public record ProjectCreateV2(@NotBlank @Size(max = 200) String name,
                                  @NotBlank String description, @NotNull @Pattern(regexp = "[A-Z]{5}") String key) {}
     public record ProjectUpdateV2(@NotBlank @Size(max = 200) String name, @NotBlank String description) {}
