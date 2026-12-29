@@ -3,12 +3,24 @@ updates:
   - package-ecosystem: maven
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+      - maven
+
   - package-ecosystem: docker
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
+    open-pull-requests-limit: 3
+    labels:
+      - docker
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
+    open-pull-requests-limit: 3
+    labels:
+      - github-actions

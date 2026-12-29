@@ -1,16 +1,16 @@
-name: CI
+---
+name: Build, run tests and create docker image
+
 on:
   push:
-    branches: [main, master]
   pull_request:
+    branches:
+      - main
   workflow_dispatch:
-permissions:
-  contents: read
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+
 jobs:
-  verify:
+  build-test-image:
+    name: Build, run tests and create docker image
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -20,8 +20,10 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
+
       - name: Build and integration tests
         run: mvn -B -ntp verify
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -31,6 +33,7 @@ jobs:
             target/surefire-reports/
             target/failsafe-reports/
           if-no-files-found: ignore
+
       - name: Generate ephemeral Compose passwords
         shell: bash
         run: |
@@ -39,16 +42,21 @@ jobs:
             echo "::add-mask::$value"
             echo "$name=$value" >> "$GITHUB_ENV"
           done
+
+      - name: Build Docker image
+        run: docker build -t "${API_IMAGE:-java-springboot-rest-api:local}" .
+
       - name: Validate and start Compose
         run: |
           docker compose config --quiet
-          docker compose up --build --wait --wait-timeout 180
+          docker compose up --no-build --wait --wait-timeout 180
       - name: Smoke test container
         run: |
           curl --fail --silent http://localhost:8080/health
           curl --fail --silent http://localhost:8080/ready
           curl --fail --silent http://localhost:8080/openapi/v1.json > /dev/null
-          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://localhost:8080/api/v1/projects)" = 401
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            http://localhost:8080/api/v1/projects)" = 401
       - name: Compose logs on failure
         if: failure()
         run: docker compose logs --no-color --tail 150

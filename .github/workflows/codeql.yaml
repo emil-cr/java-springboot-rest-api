@@ -1,18 +1,29 @@
 name: CodeQL
+
 on:
   push:
-    branches: [main, master]
+    branches:
+      - "main"
+    paths-ignore:
+      - "Dockerfile"
+      - ".github/**"
   pull_request:
+    branches:
+      - "main"
+    paths-ignore:
+      - "Dockerfile"
+      - ".github/**"
   schedule:
-    - cron: "17 6 * * 1"
+    - cron: '0 21 * * *'
   workflow_dispatch:
-permissions:
-  contents: read
+
+
 jobs:
   analyze:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
+
       contents: read
       security-events: write
       actions: read
@@ -23,9 +34,11 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
+
       - uses: github/codeql-action/init@v4
         with:
           languages: java-kotlin
           build-mode: manual
+
       - run: mvn -B -ntp -DskipTests package
       - uses: github/codeql-action/analyze@v4
